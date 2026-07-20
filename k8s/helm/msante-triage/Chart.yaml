@@ -1,6 +1,6 @@
 apiVersion: v2
 name: msante-triage
-description: Prototype d'assistant de triage infirmier - AI gateway + agent LangGraph
+description: Nurse triage assistant prototype - AI gateway + LangGraph agent
 type: application
 version: 0.1.0
 appVersion: "0.1.0"
