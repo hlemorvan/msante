@@ -350,6 +350,19 @@ curl -s -H "Authorization: Bearer $TOKEN_A" http://localhost:8200/patients/p99/s
    `agents/app/checkpoint.py::TenantCheckpointers.get` by forcing
    `PRAGMA journal_mode=DELETE` right after `saver.setup()`.
 
+9. **The `get_patient_summary` tool_call bubble shows raw, unformatted
+   JSON.** `agents/app/tools/patient_record.py::get_patient_summary`
+   returns `response.text` straight from the legacy Java service, with no
+   reformatting, and the frontend renders it verbatim
+   (`frontend/src/App.tsx`'s `tool_call` handler). This is deliberate: it
+   proves the bubble is a real HTTP response from a separate Spring Boot
+   service, not a mocked value — the point of the "Python/Java
+   cohabitation" section — and it gives the nurse visible traceability of
+   which clinical data (allergies, current treatments, vitals) grounded
+   the analysis and proposal right below it. A real product would never
+   show raw JSON to a nurse; this would become a formatted patient-summary
+   card, with the same underlying data.
+
 ## Kubernetes / Helm
 
 ```bash
