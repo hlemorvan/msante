@@ -40,9 +40,11 @@ function TriageAssistant() {
       case 'message':
         setMessages((prev) => [...prev, { role: 'assistant', content: event.content, label: event.label }])
         break
-      case 'tool_call':
-        setMessages((prev) => [...prev, { role: 'assistant', content: `Proposed action: ${event.content}` }])
+      case 'tool_call': {
+        const label = event.name === 'get_patient_summary' ? 'Patient record' : 'Proposed action'
+        setMessages((prev) => [...prev, { role: 'assistant', content: `${label}: ${event.content}` }])
         break
+      }
       case 'interrupt':
         setPendingForm(event.form_schema)
         break
