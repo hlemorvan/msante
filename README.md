@@ -19,38 +19,49 @@ just written.
 
 ```
 Browser (React/CopilotKit)
-   │  POST /agent/stream  (SSE, mock-OIDC JWT in Authorization: Bearer)
-   ▼
-┌────────────────────────┐        POST /invoke, /resume        ┌───────────────────────┐
-│   GATEWAY (FastAPI)    │ ───────────────────────────────────▶ │  AGENTS (FastAPI +    │
-│  - auth.py (JWT)       │       (includes the JWT: "token")    │  LangGraph)           │
-│  - router.py (routing  │ ◀─────────────────────────────────── │  - graph.py (4 nodes) │
-│    tenant+use_case)    │        AG-UI events (JSON)           │  - checkpoint.py       │
-│  - streaming.py (SSE)  │                                      │  - llm_client.py       │
-│  - llm_proxy.py        │ ◀──── POST /internal/llm/invoke ──── │  (never calls the LLM  │
-│    (THE ONLY place     │       (header X-Internal-Key)        │   directly)            │
-│    with ANTHROPIC_API  │                                      └───────────┬───────────┘
-│    _KEY or LLM_BASE_   │                                                  │ "analyze" node:
-│    URL)                │                                                  │ get_patient_summary Tool
-│  - gdpr.py             │                                                  ▼
-└───────────┬────────────┘                                     ┌───────────────────────────┐
-            │                                                  │ LEGACY JAVA (Spring Boot)  │
-            │                                                  │ patient-record-service      │
-            │                                                  │ GET /patients/{id}/summary  │
-            │                                                  │ Authorization: Bearer <jwt>  │
-            │                                                  │ - same JWT check as gateway  │
-            │                                                  │ - in-memory data (demo)      │
-            │                                                  └───────────────┬────────────┘
-            │                                                                  │
-            └──────────────────────┬──────────────────────────────────────────┘
-                                    ▼
-                    msante_storage (shared Python package)
-                    data/{tenant_id}.db  (1 SQLite file per tenant)
-                      - events table       (append-only, Fernet-encrypted content —
-                                             includes the get_patient_summary tool_call)
-                      - audit_log table    (append-only)
-                      - checkpoints/writes tables (managed by LangGraph)
-                    data/keys/{tenant_id}.key  (Fernet key, "erase" = delete this file)
+   |
+   |  POST /agent/stream (SSE, mock-OIDC JWT in Authorization: Bearer)
+   v
++----------------------------------------+
+| GATEWAY (FastAPI)                      |
+| auth.py, router.py, streaming.py       |
+| llm_proxy.py -- the ONLY place holding |
+| a model provider credential            |
+| gdpr.py                                |
++----------------------------------------+
+        |
+        |  POST /invoke, /resume (body includes the JWT as "token")
+        |  <-- AG-UI events (JSON) back to the gateway
+        v
++-------------------------------------+
+| AGENTS (FastAPI + LangGraph)        |
+| graph.py -- 4 nodes                 |
+| checkpoint.py                       |
+| llm_client.py -- never calls an LLM |
+| directly, always via the gateway    |
++-------------------------------------+
+        |                    |
+        |                    |  "analyze" node calls the
+        |                    |  get_patient_summary Tool
+        |                    v
+        |          +---------------------------------+
+        |          | LEGACY JAVA (Spring Boot)       |
+        |          | patient-record-service          |
+        |          | GET /patients/{id}/summary      |
+        |          | same JWT check as the gateway   |
+        |          | in-memory demo data, no real DB |
+        |          +---------------------------------+
+        |
+        v
++--------------------------------------------------------+
+| msante_storage (shared Python package)                 |
+| data/{tenant_id}.db -- 1 SQLite file per tenant        |
+|   events table (append-only, Fernet-encrypted,         |
+|     includes the get_patient_summary tool_call)        |
+|   audit_log table (append-only)                        |
+|   checkpoints/writes tables (managed by LangGraph)     |
+| data/keys/{tenant_id}.key -- "erase" deletes this file |
++--------------------------------------------------------+
 ```
 
 ## One-command startup
