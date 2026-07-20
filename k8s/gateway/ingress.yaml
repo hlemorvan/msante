@@ -1,0 +1,24 @@
+# The only Ingress in this stack: the agents Service is intentionally never
+# exposed here (see agents/service.yaml) — the browser only ever talks to
+# the gateway, matching the "single AI gateway entry point" requirement.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gateway
+  labels:
+    app: msante-gateway
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: msante-gateway.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 8000

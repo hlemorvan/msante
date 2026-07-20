@@ -1,0 +1,16 @@
+# ClusterIP only, no Ingress: the agents service is internal — only the
+# gateway calls it. In a real cluster this would additionally be locked
+# down with a NetworkPolicy allowing ingress only from the gateway pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agents
+  labels:
+    app: msante-agents
+spec:
+  selector:
+    app: msante-agents
+  ports:
+    - port: 8100
+      targetPort: 8100
+  type: ClusterIP

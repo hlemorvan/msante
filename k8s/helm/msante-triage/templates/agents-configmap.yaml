@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-agents-config
+  labels:
+    app: {{ include "msante-triage.agents" . }}
+data:
+  GATEWAY_URL: "http://{{ include "msante-triage.gateway" . }}:8000"
+  MSANTE_DATA_DIR: "/app/data"
+  PATIENT_RECORD_SERVICE_URL: "http://{{ include "msante-triage.patientRecord" . }}:8200"

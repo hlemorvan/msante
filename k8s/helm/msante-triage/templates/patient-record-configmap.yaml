@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-patient-record-config
+  labels:
+    app: {{ include "msante-triage.patientRecord" . }}
+data:
+  SERVER_PORT: "8200"

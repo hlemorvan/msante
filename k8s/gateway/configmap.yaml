@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+  labels:
+    app: msante-gateway
+data:
+  DEV_MODE: "true"
+  AGENTS_SERVICE_URL: "http://agents:8100"
+  MSANTE_DATA_DIR: "/app/data"
+  ANTHROPIC_MODEL: "claude-opus-4-8"

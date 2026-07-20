@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agents
+  labels:
+    app: msante-agents
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: msante-agents
+  template:
+    metadata:
+      labels:
+        app: msante-agents
+    spec:
+      containers:
+        - name: agents
+          image: msante/agents:latest
+          ports:
+            - containerPort: 8100
+          envFrom:
+            - configMapRef:
+                name: agents-config
+            - secretRef:
+                name: gateway-secrets # shares INTERNAL_SHARED_SECRET with the gateway
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8100
+            initialDelaySeconds: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: msante-data

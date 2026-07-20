@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "msante-triage.patientRecord" . }}
+  labels:
+    app: {{ include "msante-triage.patientRecord" . }}
+spec:
+  selector:
+    app: {{ include "msante-triage.patientRecord" . }}
+  ports:
+    - port: 8200
+      targetPort: 8200
+  type: ClusterIP

@@ -1,0 +1,18 @@
+# Shared volume for the per-tenant SQLite files (data/{tenant_id}.db), mounted
+# by both the gateway and agents Deployments so they see the same files —
+# mirrors the docker-compose setup where both containers bind-mount ./data.
+#
+# ReadWriteMany requires an RWX-capable StorageClass (NFS, EFS, Azure Files...).
+# This is precisely the constraint that motivates moving to a per-tenant
+# Postgres database in production instead of a shared SQLite volume across
+# pods/replicas — see the root README's "SQLite -> Postgres" note.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: msante-data
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi

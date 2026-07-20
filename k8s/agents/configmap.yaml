@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agents-config
+  labels:
+    app: msante-agents
+data:
+  GATEWAY_URL: "http://gateway:8000"
+  MSANTE_DATA_DIR: "/app/data"
+  PATIENT_RECORD_SERVICE_URL: "http://patient-record:8200"

@@ -1,0 +1,46 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm *)",
+      "Bash(npx *)",
+      "Bash(pytest*)",
+      "Bash(python -m pytest*)",
+      "Bash(pip install*)",
+      "Bash(pip show*)",
+      "Bash(mvn *)",
+      "Bash(docker compose *)",
+      "Bash(docker build*)",
+      "Bash(docker run*)",
+      "Bash(docker ps*)",
+      "Bash(docker logs*)",
+      "Bash(helm lint*)",
+      "Bash(helm template*)",
+      "Bash(curl *)",
+      "Read"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(**/*.env)",
+      "Read(**/secret.yaml)",
+      "Read(**/*-secret.yaml)",
+      "Read(data/keys/**)",
+      "Bash(cat .env*)",
+      "Bash(cat **/*.key)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import json,re,sys; d=json.load(sys.stdin); ti=d.get('tool_input') or {}; c=ti.get('new_string') or ti.get('content') or ''; pat=re.compile(r'UPDATE\\s+(events|audit_log)\\s+SET|DELETE\\s+FROM\\s+(events|audit_log)', re.I); print(json.dumps({'hookSpecificOutput':{'hookEventName':'PreToolUse','permissionDecision':'deny','permissionDecisionReason':'Storage append-only: direct UPDATE/DELETE on events/audit_log blocked by hook. Use crypto-shredding (storage/msante_storage/crypto.py) instead of mutating rows.'}})) if pat.search(c) else None\"",
+            "statusMessage": "Checking append-only storage invariant..."
+          }
+        ]
+      }
+    ]
+  }
+}

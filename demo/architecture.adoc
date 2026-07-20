@@ -1,0 +1,235 @@
+= Architecture & Technical Choices
+:toc:
+:toclevels: 3
+:imagesdir: images
+:source-highlighter: rouge
+
+This document explains *why* the prototype is built the way it is --
+the trade-offs behind each of the 5 building blocks, and a few real bugs
+found (and fixed) while building it. For a click-by-click tour with
+screenshots, see link:README.adoc[the demo walkthrough]. For the complete
+job-posting-to-code mapping table, Kubernetes/Helm manifests, and the full
+test suite, see the link:../README.md[main README].
+
+== The 5 building blocks
+
+....
+Browser (React/CopilotKit)
+   │  POST /agent/stream  (SSE, mock-OIDC JWT in Authorization: Bearer)
+   ▼
+┌────────────────────────┐        POST /invoke, /resume        ┌───────────────────────┐
+│   GATEWAY (FastAPI)    │ ───────────────────────────────────▶ │  AGENTS (FastAPI +    │
+│  - auth.py (JWT)       │       (includes the JWT: "token")    │  LangGraph)           │
+│  - router.py (routing  │ ◀─────────────────────────────────── │  - graph.py (4 nodes) │
+│    tenant+use_case)    │        AG-UI events (JSON)           │  - checkpoint.py       │
+│  - streaming.py (SSE)  │                                      │  - llm_client.py       │
+│  - llm_proxy.py        │ ◀──── POST /internal/llm/invoke ──── │  (never calls the LLM  │
+│    (THE ONLY place     │       (header X-Internal-Key)        │   directly)            │
+│    with a provider     │                                      └───────────┬───────────┘
+│    credential)         │                                                  │ "analyze" node:
+│  - gdpr.py             │                                                  │ get_patient_summary Tool
+└───────────┬────────────┘                                                  ▼
+            │                                                 ┌───────────────────────────┐
+            │                                                 │ LEGACY JAVA (Spring Boot)  │
+            │                                                 │ patient-record-service      │
+            │                                                 │ - same JWT check as gateway │
+            │                                                 └───────────────┬────────────┘
+            │                                                                 │
+            └──────────────────────┬──────────────────────────────────────────┘
+                                    ▼
+                    msante_storage (shared Python package)
+                    data/{tenant_id}.db  (1 SQLite file per tenant)
+....
+
+[cols="1,3"]
+|===
+| Block | Why it's built this way
+
+| *AI Gateway* (`gateway/`)
+| Single HTTP entry point. It is the *only* component holding a model
+provider credential (`ANTHROPIC_API_KEY` / `LLM_BASE_URL`) -- neither the
+agent nor the legacy Java service ever sees one. Mock-OIDC JWT
+verification is real (`PyJWT`, HS256), only the identity provider itself
+is simulated.
+
+| *AI Agents* (`agents/`)
+| Never exposed to the browser or any Ingress -- only the gateway calls
+it. A 4-node LangGraph graph (`analyze -> propose_action ->
+human_validation -> conclude`) where the human validation step uses
+LangGraph's real `interrupt()` + a SQLite checkpointer, not an `if`.
+
+| *Session Storage* (`storage/`)
+| One SQLite file per tenant, `events`/`audit_log` tables that SQLite
+triggers make append-only (a mutation attempt gets rejected by the
+database itself). GDPR erasure is crypto-shredding: destroying a tenant's
+Fernet key, never deleting rows.
+
+| *Product integration* (`frontend/`)
+| A generic JSON-schema-driven form component renders whatever the agent
+sends at `interrupt` time -- no component hardcoded for triage. CopilotKit
+is used as a real, if minimal, extension point (see below).
+
+| *Legacy Java* (`legacy-java/patient-record-service/`)
+| A Spring Boot microservice representing an existing legacy clinical
+system, called as-is by the agent as a tool -- not rewritten. Verifies the
+same JWT as the gateway, with no ORM, no real database: the point is
+cohabitation, not modernization.
+|===
+
+== Key technical decisions
+
+=== 1. Gateway ↔ agents over synchronous HTTP, not double-SSE
+
+The gateway exposes a real SSE stream to the browser, but talks to the
+`agents` service over plain HTTP (`/invoke`, `/resume`), which responds
+with the already-produced list of events -- a LangGraph run up to the
+interrupt is fast. The gateway then replays these events as SSE. This
+keeps the product-facing promise (SSE + AG-UI) without a second internal
+SSE hop to manage.
+
+=== 2. CopilotKit as an extension point, not the chat engine
+
+The official CopilotKit↔LangGraph integration goes through their own
+Runtime (Node/GraphQL) + Python SDK, designed for a CopilotKit-hosted
+backend. Wiring it up fully would conflict with the "single centralized
+gateway with its own SSE/AG-UI protocol" constraint, so this prototype
+hand-implements the chat logic, SSE consumption, and dynamic form
+rendering, and uses `<CopilotKit>` purely as a provider.
+
+[NOTE]
+====
+A real bug was found and fixed while building the screenshots for this
+demo: `<CopilotKit>` probes `GET {runtimeUrl}/info` at startup and calls
+`Object.entries(response.agents)` on the result. The gateway's original
+stub returned `{}`, so `response.agents` was `undefined` and the call
+threw `Cannot convert undefined or null to object` -- visibly, as an error
+toast over the UI. Fixed in two places:
+
+* `gateway/app/main.py` now serves `GET /copilotkit/info` returning
+  `{"agents": {}}` -- an honest answer (no agents are registered with
+  CopilotKit's own runtime), not a hack.
+* `frontend/src/App.tsx` passes `showDevConsole={false}` and
+  `enableInspector={false}` to `<CopilotKit>` -- both default to "on" on
+  `localhost`, which otherwise renders CopilotKit's own inspector widget
+  and a promotional announcements banner fetched from their CDN over this
+  prototype's own UI.
+====
+
+Natural production upgrade path: the official `@copilotkit/runtime`
+bridge + Python LangGraph SDK (`renderAndWaitForResponse` for
+human-in-the-loop).
+
+=== 3. Homemade JWT (HS256) instead of a real IdP
+
+`gateway/app/auth.py` does real signature verification and real claim
+extraction -- nothing is hardcoded. Moving to a real IdP (Keycloak, Auth0,
+Entra ID): replace the HS256 check with a JWKS fetch + RS256 verification;
+the `Principal(sub, tenant_id)` contract doesn't change, so nothing else
+in the code needs to change.
+
+=== 4. SQLite instead of Postgres
+
+One file per tenant simulates physical isolation. Moving to production:
+each tenant becomes a dedicated Postgres database (or schema);
+`msante_storage.TenantStorage` keeps the same interface (`append_event`,
+`read_events`, `append_audit`, `erase`), only `_connect()` changes
+drivers. Crypto-shredding stays identical (a per-tenant key in a real KMS
+instead of a local file).
+
+=== 5. Two real SQLite/Docker Desktop bugs found while testing
+
+Both were discovered by actually running the stack repeatedly on Windows
+Docker Desktop, not by inspection:
+
+* *WAL mode is unstable across a bind-mount volume shared between
+  containers.* `PRAGMA journal_mode=WAL` relies on a `-shm` file mapped
+  into shared memory; on a Docker Desktop bind mount (Windows/WSL2) shared
+  between two containers, opens from a second container randomly failed
+  with `unable to open database file`. Fixed by using the default
+  rollback journal (`DELETE`) instead -- worse write concurrency, but
+  portable, and more than enough for this low-volume prototype.
+* *LangGraph's `SqliteSaver.setup()` silently re-enables WAL.*
+  `journal_mode` is a whole-file property, not a per-connection one: the
+  checkpointer switches it back to WAL the first time it runs `setup()`
+  for a tenant, reintroducing the same instability even after the fix
+  above. Fixed in `agents/app/checkpoint.py::TenantCheckpointers.get` by
+  forcing `PRAGMA journal_mode=DELETE` right after `saver.setup()`.
+
+With Postgres in production, neither problem exists.
+
+=== 6. Session JWT reused as an internal-call credential
+
+`Principal.token` propagates the logged-in nurse's raw JWT down to the
+tool that calls `patient-record-service` -- convenient for a prototype (no
+second auth flow to build), but in production this would rather be a
+short-lived service-to-service token (client credentials, or mTLS between
+services). It's also worth noting this token ends up checkpointed in
+SQLite along with the rest of the LangGraph state -- acceptable for a
+short-lived demo token, not for a real long-lived secret.
+
+=== 7. Kubernetes not deployed to a real cluster
+
+The manifests and the Helm chart are hand-written and validated with
+`helm lint` / `helm template` (both actually run, `0 chart(s) failed`),
+but never applied to a real cluster -- that was explicitly out of scope.
+
+== Python/Java cohabitation
+
+The job posting mentions an existing Java codebase alongside the Python
+agentic work. `legacy-java/patient-record-service/` demonstrates this
+concretely: a Spring Boot microservice representing the client's existing
+clinical system, called as-is by `agents/app/tools/patient_record.py` as a
+real LangChain `Tool` -- built via a factory
+(`make_get_patient_summary_tool(token)`) that binds the caller's JWT in a
+closure, so the model never sees or controls it. Every call is logged in
+the same append-only storage as every other event, through the same
+`storage.append_event(...)` call already used elsewhere -- no separate
+logging mechanism was introduced for it.
+
+== Testing philosophy
+
+Real numbers, measured during development, not aspirational targets:
+
+[cols="1,1,1,2"]
+|===
+| Project | Tests | Coverage | Tooling
+
+| `storage`
+| 9
+| 94%
+| pytest + pytest-cov
+
+| `agents`
+| 11
+| 100%
+| pytest + pytest-cov, HTTP calls mocked at the `httpx` boundary
+
+| `gateway`
+| 27
+| 98%
+| pytest + pytest-cov, all 3 LLM-proxy branches (Anthropic / vLLM / STUB) exercised
+
+| `frontend` (unit)
+| 7
+| 100% on tested files
+| Vitest + `@vitest/coverage-v8`
+
+| `frontend` (E2E)
+| 2
+| n/a
+| Playwright, against the real stack, no mocked network calls
+|===
+
+Unit tests mock real network calls (LLM, the `agents` service, the legacy
+Java service) at the `httpx`/`anthropic`/`openai` boundary -- it's
+`docker compose up` plus the curl commands in the main README, and the
+Playwright suite, that prove the real integration actually works. The Java
+service has no dedicated test suite (deliberately, to keep the prototype's
+footprint proportionate); it's validated via curl and indirectly by the
+Playwright scenario.
+
+== See also
+
+* link:README.adoc[Demo walkthrough] -- the click-by-click tour with screenshots.
+* link:../README.md[Main README] -- full job-posting-to-code mapping,
+  Kubernetes/Helm, and the complete test suite.

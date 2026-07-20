@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-gateway-config
+  labels:
+    app: {{ include "msante-triage.gateway" . }}
+data:
+  DEV_MODE: {{ .Values.devMode | quote }}
+  AGENTS_SERVICE_URL: "http://{{ include "msante-triage.agents" . }}:8100"
+  MSANTE_DATA_DIR: "/app/data"
+  ANTHROPIC_MODEL: {{ .Values.anthropicModel | quote }}

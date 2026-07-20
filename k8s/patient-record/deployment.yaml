@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: patient-record
+  labels:
+    app: msante-patient-record
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: msante-patient-record
+  template:
+    metadata:
+      labels:
+        app: msante-patient-record
+    spec:
+      containers:
+        - name: patient-record
+          image: msante/patient-record-service:latest
+          ports:
+            - containerPort: 8200
+          envFrom:
+            - configMapRef:
+                name: patient-record-config
+            - secretRef:
+                name: gateway-secrets # shares JWT_SECRET with the gateway
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8200
+            initialDelaySeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8200
+            initialDelaySeconds: 15

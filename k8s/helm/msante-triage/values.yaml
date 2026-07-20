@@ -1,0 +1,43 @@
+replicaCount:
+  gateway: 1
+  agents: 1
+  patientRecord: 1
+
+image:
+  gateway:
+    repository: msante/gateway
+    tag: latest
+  agents:
+    repository: msante/agents
+    tag: latest
+  patientRecord:
+    repository: msante/patient-record-service
+    tag: latest
+  pullPolicy: IfNotPresent
+
+ingress:
+  enabled: true
+  className: nginx
+  host: msante-gateway.local
+
+devMode: true
+
+anthropicModel: claude-opus-4-8
+
+# Demo tenants used to prove isolation. Adding a tenant in prod is a config
+# change here (plus provisioning its Postgres database), not a code change.
+tenants:
+  - tenant-a
+  - tenant-b
+
+secrets:
+  jwtSecret: "change-me-in-prod-32-bytes-minimum"
+  internalSharedSecret: "change-me-in-prod"
+  anthropicApiKey: ""
+
+data:
+  storageSize: 1Gi
+  # ReadWriteMany requires an RWX-capable StorageClass (NFS, EFS...). This
+  # shared-volume-for-SQLite approach is exactly why production moves to a
+  # per-tenant Postgres database instead - see the root README.
+  accessMode: ReadWriteMany

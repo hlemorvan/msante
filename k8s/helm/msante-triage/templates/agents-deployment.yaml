@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "msante-triage.agents" . }}
+  labels:
+    app: {{ include "msante-triage.agents" . }}
+spec:
+  replicas: {{ .Values.replicaCount.agents }}
+  selector:
+    matchLabels:
+      app: {{ include "msante-triage.agents" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "msante-triage.agents" . }}
+    spec:
+      containers:
+        - name: agents
+          image: "{{ .Values.image.agents.repository }}:{{ .Values.image.agents.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 8100
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-agents-config
+            - secretRef:
+                name: {{ .Release.Name }}-secrets
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8100
+            initialDelaySeconds: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-data

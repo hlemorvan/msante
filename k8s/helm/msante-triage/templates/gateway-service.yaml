@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "msante-triage.gateway" . }}
+  labels:
+    app: {{ include "msante-triage.gateway" . }}
+spec:
+  selector:
+    app: {{ include "msante-triage.gateway" . }}
+  ports:
+    - port: 8000
+      targetPort: 8000
+  type: ClusterIP

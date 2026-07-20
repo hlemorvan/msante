@@ -1,0 +1,15 @@
+# ClusterIP only, no Ingress: this legacy service is internal -- only the
+# agents pod calls it. Same pattern as k8s/agents/service.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: patient-record
+  labels:
+    app: msante-patient-record
+spec:
+  selector:
+    app: msante-patient-record
+  ports:
+    - port: 8200
+      targetPort: 8200
+  type: ClusterIP

@@ -1,0 +1,143 @@
+= Nurse Triage Assistant — Demo Walkthrough
+:toc:
+:toclevels: 2
+:imagesdir: images
+:source-highlighter: rouge
+
+This walkthrough was captured against the real, running stack
+(`docker compose up --build`) using a small Playwright script that drives
+an actual Chromium browser and takes real screenshots at each step -- it is
+not a mockup. The same scenario is also documented as raw `curl` commands
+in the link:../README.md[main README] for anyone who wants to reproduce
+it from a terminal instead of a browser.
+
+For the deeper rationale behind each technical decision, see
+link:architecture.adoc[Architecture & Technical Choices].
+
+== What this demonstrates
+
+A single end-to-end use case -- nurse triage -- exercising all 5 building
+blocks of the prototype in one flow:
+
+* *AI Gateway* -- mock-OIDC login, SSE streaming of typed AG-UI events.
+* *AI Agents* -- a LangGraph graph that analyzes, calls a tool, proposes an
+  action, and **genuinely interrupts itself** for human validation.
+* *Session Storage* -- every step below is persisted append-only, per
+  tenant, encrypted at rest (not visible in the screenshots, verified via
+  `sqlite3` in the main README).
+* *Product integration* -- a chat surface plus a form the frontend renders
+  purely from a JSON schema the agent sends, with no hardcoded triage UI.
+* *Legacy Java* -- the `tool_call` bubble in step 3 is a live HTTP call to
+  a separate Spring Boot service, not a mock.
+
+== Prerequisites
+
+[source,bash]
+----
+docker compose up --build
+----
+
+Then open http://localhost:3000. Two demo tenants are available:
+`tenant-a` (north hospital) and `tenant-b` (south clinic).
+
+== Step 1 — Login screen
+
+image::01-login-screen.png[alt="Login screen with tenant selector and login button",width=700]
+
+Nothing is authenticated yet. The tenant selector lets you pick which
+mock-OIDC identity to log in as -- this maps directly to a `tenant_id`
+claim in the JWT that will be minted.
+
+== Step 2 — Mock-OIDC login
+
+image::02-authenticated.png[alt="Authenticated state showing the badge Logged in as tenant-a",width=700]
+
+Clicking *Log in (mock OIDC)* calls the gateway's `GET /dev/token`
+endpoint, which mints a real HS256-signed JWT (`gateway/app/auth.py`) --
+signature verification and `tenant_id`/`sub` claim extraction are real,
+only the identity provider itself is mocked. The badge on the right
+confirms the active tenant.
+
+== Step 3 — Ask a question mentioning a patient
+
+image::03-question-typed.png[alt="Message box with a question mentioning Patient p2",width=700]
+
+The nurse describes a situation and mentions `Patient p2`. There is no
+patient picker in the UI on purpose -- `agents/app/tools/patient_record.py`
+extracts the patient ID from this free-text message with a simple regex, a
+deliberate simplification documented in the main README.
+
+== Step 4 — Live tool call, analysis, and a dynamically generated form
+
+image::04-analysis-and-validation-form.png[alt="Chat showing the tool call result, the analysis, the proposed action, and the dynamically generated validation form",width=700]
+
+This single screenshot captures most of the architecture at once, top to
+bottom:
+
+. *`tool_call` bubble* -- the raw JSON returned by the **legacy Java**
+  `patient-record-service` (a real HTTP call, JWT-authenticated, patient
+  `p2` is allergic to aspirin and sulfonamides).
+. *`analysis` bubble* -- the LLM's summary, which explicitly surfaces the
+  allergies because the patient record was injected into its prompt.
+. *Second `tool_call` bubble* -- the proposed action, which already avoids
+  aspirin.
+. *The yellow form* -- rendered entirely from a JSON schema
+  (`{title, fields:[...], submit_label}`) sent by the agent at the moment
+  LangGraph's `interrupt()` suspends the graph. `DynamicForm.tsx` has no
+  knowledge of "decision" or "triage" -- it only knows how to render
+  generic fields. This is the graph paused mid-execution, persisted to
+  SQLite, waiting for a human. It is not a scripted UI state.
+
+== Step 5 — Validate, with a correction
+
+image::05-form-filled.png[alt="Form filled with decision modify and a comment about avoiding aspirin",width=700]
+
+The nurse chooses *modify* instead of *approve* and adds a comment
+explicitly asking to avoid aspirin. Submitting this calls
+`POST /agent/stream` again with a `resume` payload, which resumes the
+exact same LangGraph checkpoint from `human_validation` straight into
+`conclude` -- no re-analysis, no re-proposal.
+
+== Step 6 — Conclusion
+
+image::06-concluded.png[alt="Conclusion message mentioning paracetamol as an alternative",width=700]
+
+The conclusion explicitly reflects the nurse's correction: it avoids
+aspirin and proposes paracetamol as an alternative, proving the human
+decision -- not just the original proposal -- reaches the final LLM call.
+
+== Step 7 — Tenant isolation
+
+image::07-tenant-b-isolated.png[alt="Switching to tenant-b shows an empty conversation",width=700]
+
+Switching to `tenant-b` and logging in again starts a brand-new session:
+no trace of tenant-a's conversation. Under the hood this isn't just
+client-side state being cleared -- `tenant-a` and `tenant-b` are backed by
+entirely separate SQLite files (`data/tenant-a.db`, `data/tenant-b.db`)
+and separate Fernet encryption keys, verified with real `sqlite3` queries
+in the main README.
+
+== What isn't in the screenshots
+
+A few things are deliberately verified via the terminal rather than the
+UI, since they aren't visual by nature -- see the main README's
+step-by-step demo section for the exact commands:
+
+* Append-only storage: querying `events` directly with `sqlite3` and
+  confirming rows are never updated or deleted (enforced by SQLite
+  triggers, not just application code).
+* GDPR erasure: crypto-shredding `tenant-a`'s key via `POST /gdpr/erase`,
+  then confirming `tenant-b` is completely unaffected.
+* The legacy Java service tested in isolation: `401` with no token, `200`
+  with a valid one, `404` for an unknown patient.
+* Resuming an interrupted graph after actually restarting the `agents`
+  container -- proof the paused state lives in SQLite, not in process
+  memory.
+
+== See also
+
+* link:../README.md[Main README] -- full architecture, the complete
+  job-posting-to-code mapping table, Kubernetes/Helm, tests and coverage.
+* link:architecture.adoc[Architecture & Technical Choices] -- why each
+  building block is built the way it is, and the trade-offs made along
+  the way.

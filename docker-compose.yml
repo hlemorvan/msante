@@ -1,0 +1,57 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    ports:
+      - "8010:8000"
+    environment:
+      DEV_MODE: "true"
+      JWT_SECRET: ${JWT_SECRET:-dev-mock-oidc-secret-change-me-in-prod}
+      INTERNAL_SHARED_SECRET: ${INTERNAL_SHARED_SECRET:-dev-internal-secret}
+      AGENTS_SERVICE_URL: "http://agents:8100"
+      MSANTE_DATA_DIR: "/app/data"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-4-8}
+      # Fallback real model when ANTHROPIC_API_KEY is unset: a local
+      # OpenAI-compatible endpoint (vLLM/Qwen) -- see ping_llm.py.
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://192.168.1.21:8000/v1}
+      LLM_MODEL: ${LLM_MODEL:-qwen-32b-coder}
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - agents
+
+  agents:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile
+    environment:
+      GATEWAY_URL: "http://gateway:8000"
+      INTERNAL_SHARED_SECRET: ${INTERNAL_SHARED_SECRET:-dev-internal-secret}
+      MSANTE_DATA_DIR: "/app/data"
+      PATIENT_RECORD_SERVICE_URL: "http://patient-record-service:8200"
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - patient-record-service
+
+  # Legacy Java clinical application (demo stand-in), called by the agent
+  # as a tool -- never exposed to the browser, only to the agents service.
+  patient-record-service:
+    build:
+      context: ./legacy-java/patient-record-service
+    ports:
+      - "8200:8200" # exposed for convenience (curl it directly during the demo)
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-dev-mock-oidc-secret-change-me-in-prod}
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "3000:3000"
+    environment:
+      VITE_GATEWAY_URL: "http://localhost:8010"
+    depends_on:
+      - gateway

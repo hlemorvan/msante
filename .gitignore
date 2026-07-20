@@ -1,0 +1,26 @@
+# runtime data (per-tenant sqlite files + crypto-shredding keys)
+data/*
+!data/.gitkeep
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.venv/
+.coverage
+htmlcov/
+
+# node / frontend
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+
+# env
+.env
+
+# java
+legacy-java/*/target/

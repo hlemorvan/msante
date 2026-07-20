@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "msante-triage.patientRecord" . }}
+  labels:
+    app: {{ include "msante-triage.patientRecord" . }}
+spec:
+  replicas: {{ .Values.replicaCount.patientRecord }}
+  selector:
+    matchLabels:
+      app: {{ include "msante-triage.patientRecord" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "msante-triage.patientRecord" . }}
+    spec:
+      containers:
+        - name: patient-record
+          image: "{{ .Values.image.patientRecord.repository }}:{{ .Values.image.patientRecord.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 8200
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-patient-record-config
+            - secretRef:
+                name: {{ .Release.Name }}-secrets
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8200
+            initialDelaySeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8200
+            initialDelaySeconds: 15
